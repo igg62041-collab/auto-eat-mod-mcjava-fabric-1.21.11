@@ -1,0 +1,59 @@
+name: Build mod
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Tìm project (hỗ trợ cả file .zip ở thư mục gốc)
+        id: find
+        run: |
+          ZIP=$(ls *.zip 2>/dev/null | head -n1 || true)
+          if [ -n "$ZIP" ]; then
+            mkdir -p _src
+            unzip -q "$ZIP" -d _src
+            G=$(find _src -name gradlew -print -quit)
+            DIR=$(dirname "$G")
+          else
+            DIR=.
+          fi
+          test -f "$DIR/gradlew" || { echo "Không thấy gradlew, kiểm tra lại file đã upload"; exit 1; }
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        working-directory: ${{ steps.find.outputs.dir }}
+        run: |
+          chmod +x gradlew
+          ./gradlew build --no-daemon
+
+      - name: Gom file jar
+        run: |
+          mkdir -p out
+          find "${{ steps.find.outputs.dir }}/build/libs" -name '*.jar' ! -name '*-sources.jar' ! -name '*-dev.jar' -exec cp {} out/ \;
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: autoeat-jar
+          path: out/*.jar
+
+      - name: Tạo Release để tải jar trực tiếp
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Auto Eat build ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          files: out/*.jar
